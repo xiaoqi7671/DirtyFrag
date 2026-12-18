@@ -94,6 +94,12 @@ public class MainActivity extends Activity implements IReporter {
     /** Package name of the SU manager whose libksud.so gets staged, or null. */
     private String suManagerPkg;
     private CharSequence suManagerLabel;
+    /** Imported payload file name when the SU .so was chosen manually, else null. */
+    private String importedSoName;
+    /** SAF request code for picking a .so to use as the ksud payload. */
+    private static final int REQ_IMPORT_SO = 4101;
+    /** Runtime permission request for POST_NOTIFICATIONS (autorun failure notice). */
+    private static final int REQ_POST_NOTIFICATIONS = 4102;
     /** A failed run locks the Run button until reboot (page-cache patch). */
     private boolean failedRun;
     /** Raw "***FAILED***: ..." text from the exploit, used for the failure log. */
@@ -884,7 +890,10 @@ public class MainActivity extends Activity implements IReporter {
             binding.switchAutoSoftReboot.setEnabled(checked);
             // Toggling on is the resume gesture for a crash-loop pause (#235): the pause flag
             // and the attempt counter go with it. A no-op while no pause is set.
-            if (checked) clearAutorunPause();
+            if (checked) {
+                clearAutorunPause();
+                askNotificationPermission();
+            }
         });
 
         boolean autoSoftReboot = createDeviceProtectedStorageContext()
@@ -1345,23 +1354,51 @@ public class MainActivity extends Activity implements IReporter {
     private void loadSuManagerPref() {
         SharedPreferences sp = mDeCtx.getSharedPreferences("dfroot", MODE_PRIVATE);
         String saved = sp.getString("su_manager", null);
+        String manual = sp.getString(ExploitRunner.PREF_MANUAL_SO, null);
         suManagerPkg = null;
         suManagerLabel = null;
+        importedSoName = null;
+        boolean manualOk = manual != null && new File(manual).isFile();
+        if (manual != null && !manualOk) {
+            // Imported file is gone (data cleared / uninstalled) - drop the marker.
+            sp.edit().remove(ExploitRunner.PREF_MANUAL_SO)
+                    .remove(ExploitRunner.PREF_MANUAL_NAME).apply();
+        }
         if (saved != null) {
-            for (SuManagerEntry e : scanSuManagers()) {
-                if (e.packageName.equals(saved)) {
-                    suManagerPkg = e.packageName;
-                    suManagerLabel = e.label;
-                    break;
+            if (manualOk) {
+                // Manual payload: the manager app no longer has to ship libksud.so.
+                // Only its package name matters now (ksud restarts it once root is up).
+                suManagerPkg = saved;
+                importedSoName = sp.getString(ExploitRunner.PREF_MANUAL_NAME,
+                        new File(manual).getName());
+                suManagerLabel = appLabelOrPackage(saved);
+            } else {
+                for (SuManagerEntry e : scanSuManagers()) {
+                    if (e.packageName.equals(saved)) {
+                        suManagerPkg = e.packageName;
+                        suManagerLabel = e.label;
+                        break;
+                    }
                 }
+                if (suManagerPkg == null) sp.edit().remove("su_manager").apply();
             }
-            if (suManagerPkg == null) sp.edit().remove("su_manager").apply();
         }
         binding.suManagerSubtitle.setText(suManagerPkg == null
                 ? getString(R.string.su_manager_required)
+                : importedSoName != null
+                ? getString(R.string.su_manager_manual_selected, importedSoName, suManagerPkg)
                 : getString(R.string.su_manager_selected, suManagerLabel, suManagerPkg));
         binding.suManagerSubtitle.setTextColor(suManagerPkg == null
                 ? 0xFFE57373 : 0xFF9E9E9E);
+    }
+
+    private CharSequence appLabelOrPackage(String pkg) {
+        try {
+            PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+        } catch (PackageManager.NameNotFoundException e) {
+            return pkg;
+        }
     }
 
     /** OneUI-style rounded popup list over the dim overlay - same look and feel
@@ -1429,6 +1466,40 @@ public class MainActivity extends Activity implements IReporter {
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * md)));
         }
 
+        // Manual import row: always offered, even when no app ships libksud.so.
+        // Lets the user pick any .so (e.g. a manager that names its payload
+        // differently) and use it as the ksud payload.
+        android.view.View div = new android.view.View(this);
+        div.setBackgroundColor(0xFF3F3F3F);
+        box.addView(div, new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) md)));
+
+        android.widget.LinearLayout mrow = new android.widget.LinearLayout(this);
+        mrow.setOrientation(android.widget.LinearLayout.VERTICAL);
+        mrow.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
+        mrow.setBackgroundResource(R.drawable.menu_row_highlight);
+        mrow.setPadding((int) (20 * md), 0, (int) (20 * md), 0);
+        TextView mt = new TextView(this);
+        mt.setText(R.string.su_manager_manual_import);
+        mt.setTextColor(0xFFE8E8E8);
+        mt.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+        mrow.addView(mt, new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int) (26 * md)));
+        TextView msub = new TextView(this);
+        msub.setText(importedSoName != null
+                ? getString(R.string.su_manager_manual_selected, importedSoName, suManagerPkg)
+                : getString(R.string.su_manager_manual_hint));
+        msub.setTextColor(0xFF8E8E8E);
+        msub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+        mrow.addView(msub);
+        mrow.setOnClickListener(v2 -> {
+            v2.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            if (pwRef[0] != null) pwRef[0].dismiss();
+            promptImportSo();
+        });
+        box.addView(mrow, new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * md)));
+
         box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         int cardW = binding.cardSuManager.getWidth();
         int pw_w = cardW > 0 ? cardW : Math.max(box.getMeasuredWidth(), (int) (240 * md));
@@ -1479,12 +1550,211 @@ public class MainActivity extends Activity implements IReporter {
     /** Writes the DE pref that bootstrap.c reads as su_manager, then unlocks Run. */
     private void selectSuManager(SuManagerEntry e) {
         mDeCtx.getSharedPreferences("dfroot", MODE_PRIVATE)
-                .edit().putString("su_manager", e.packageName).apply();
+                .edit().putString("su_manager", e.packageName)
+                .remove(ExploitRunner.PREF_MANUAL_SO)
+                .remove(ExploitRunner.PREF_MANUAL_NAME).apply();
         suManagerPkg = e.packageName;
         suManagerLabel = e.label;
+        importedSoName = null;
         binding.suManagerSubtitle.setText(getString(R.string.su_manager_selected, e.label, e.packageName));
         binding.suManagerSubtitle.setTextColor(0xFF9E9E9E);
         updateRunButton();
+    }
+
+    // ---- Manual .so import ---------------------------------------------------
+
+    /** Opens the system file picker for a user-chosen .so payload. */
+    private void promptImportSo() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, REQ_IMPORT_SO);
+        } catch (Exception ex) {
+            android.widget.Toast.makeText(this, R.string.su_manager_manual_no_picker,
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_IMPORT_SO) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        final String display = displayNameOf(uri);
+        mExec.execute(() -> {
+            final String err = copyImportedSo(uri);
+            runOnUiThread(() -> {
+                if (err != null) {
+                    android.widget.Toast.makeText(this, err,
+                            android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                SharedPreferences sp = mDeCtx.getSharedPreferences("dfroot", MODE_PRIVATE);
+                sp.edit()
+                        .putString(ExploitRunner.PREF_MANUAL_SO, importedSoFile().getAbsolutePath())
+                        .putString(ExploitRunner.PREF_MANUAL_NAME, display)
+                        .apply();
+                importedSoName = display;
+                android.widget.Toast.makeText(this, R.string.su_manager_manual_import_ok,
+                        android.widget.Toast.LENGTH_SHORT).show();
+                if (suManagerPkg == null) {
+                    // No manager picked yet: ask which app this .so belongs to.
+                    // Only its package name is needed (ksud restarts it after root).
+                    showManualManagerPopup();
+                } else {
+                    suManagerLabel = appLabelOrPackage(suManagerPkg);
+                    binding.suManagerSubtitle.setText(getString(
+                            R.string.su_manager_manual_selected, importedSoName, suManagerPkg));
+                    binding.suManagerSubtitle.setTextColor(0xFF9E9E9E);
+                    updateRunButton();
+                }
+            });
+        });
+    }
+
+    /** Fixed destination the exploit stages the imported payload from. */
+    private File importedSoFile() {
+        return new File(mDeCtx.getFilesDir().getParentFile(), "ksud_imported.so");
+    }
+
+    private String displayNameOf(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(
+                uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getString(0);
+        } catch (Exception ignored) { }
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "payload.so";
+    }
+
+    /** Copies the picked file into device-protected storage and checks it is a
+     *  64-bit AArch64 ELF. Returns null on success, or a user-facing error. */
+    private String copyImportedSo(Uri uri) {
+        File dest = importedSoFile();
+        File tmp = new File(dest.getParentFile(), "ksud_imported.so.tmp");
+        byte[] head = new byte[20];
+        int headLen = 0;
+        try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+             java.io.OutputStream out = new FileOutputStream(tmp)) {
+            if (in == null) return getString(R.string.su_manager_manual_import_failed);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                if (headLen < head.length) {
+                    int take = Math.min(n, head.length - headLen);
+                    System.arraycopy(buf, 0, head, headLen, take);
+                    headLen += take;
+                }
+                out.write(buf, 0, n);
+            }
+        } catch (Exception e) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            return getString(R.string.su_manager_manual_import_failed) + ": " + e.getMessage();
+        }
+        if (!isArm64Elf(head, headLen)) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            return getString(R.string.su_manager_manual_bad_file);
+        }
+        if (!tmp.renameTo(dest)) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            return getString(R.string.su_manager_manual_import_failed);
+        }
+        return null;
+    }
+
+    /** ELF magic, ELFCLASS64, little-endian, e_machine == EM_AARCH64 (183). */
+    static boolean isArm64Elf(byte[] h, int len) {
+        if (len < 20) return false;
+        if (h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F') return false;
+        if (h[4] != 2 || h[5] != 1) return false;
+        int machine = (h[18] & 0xff) | ((h[19] & 0xff) << 8);
+        return machine == 183;
+    }
+
+    /** Lists every installed app (not just those shipping libksud.so) so the
+     *  imported .so can be tied to whichever manager app it came from. */
+    private void showManualManagerPopup() {
+        List<SuManagerEntry> apps = new ArrayList<>();
+        PackageManager pm = getPackageManager();
+        for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+            if (ai.packageName.equals(getPackageName())) continue;
+            apps.add(new SuManagerEntry(ai.packageName, pm.getApplicationLabel(ai)));
+        }
+        apps.sort((a, b) -> a.label.toString().compareToIgnoreCase(b.label.toString()));
+
+        float md = getResources().getDisplayMetrics().density;
+        final android.widget.PopupWindow[] pwRef = {null};
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setBackgroundResource(R.drawable.popup_bg);
+        box.setPadding(0, (int) (6 * md), 0, (int) (6 * md));
+
+        TextView title = new TextView(this);
+        title.setText(R.string.su_manager_manual_pick_app);
+        title.setTextColor(0xFF9E9E9E);
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+        title.setPadding((int) (20 * md), (int) (8 * md), (int) (20 * md), (int) (6 * md));
+        box.addView(title);
+
+        for (SuManagerEntry e : apps) {
+            android.widget.LinearLayout col = new android.widget.LinearLayout(this);
+            col.setOrientation(android.widget.LinearLayout.VERTICAL);
+            col.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
+            col.setBackgroundResource(R.drawable.menu_row_highlight);
+            col.setPadding((int) (20 * md), 0, (int) (20 * md), 0);
+            TextView t = new TextView(this);
+            t.setText(e.label);
+            t.setTextColor(0xFFE8E8E8);
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+            col.addView(t, new android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int) (26 * md)));
+            TextView sub = new TextView(this);
+            sub.setText(e.packageName);
+            sub.setTextColor(0xFF8E8E8E);
+            sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+            col.addView(sub);
+            col.setOnClickListener(v2 -> {
+                v2.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                mDeCtx.getSharedPreferences("dfroot", MODE_PRIVATE)
+                        .edit().putString("su_manager", e.packageName).apply();
+                suManagerPkg = e.packageName;
+                suManagerLabel = e.label;
+                binding.suManagerSubtitle.setText(getString(
+                        R.string.su_manager_manual_selected, importedSoName, suManagerPkg));
+                binding.suManagerSubtitle.setTextColor(0xFF9E9E9E);
+                updateRunButton();
+                if (pwRef[0] != null) pwRef[0].dismiss();
+            });
+            box.addView(col, new android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * md)));
+        }
+
+        box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int cardW = binding.cardSuManager.getWidth();
+        int pw_w = cardW > 0 ? cardW : Math.max(box.getMeasuredWidth(), (int) (240 * md));
+        final android.widget.PopupWindow pw = new android.widget.PopupWindow(box,
+                pw_w, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                android.graphics.Color.TRANSPARENT));
+        pw.setOutsideTouchable(true);
+        pwRef[0] = pw;
+        pw.setOnDismissListener(() ->
+                binding.dimOverlay.animate().alpha(0f).setDuration(150)
+                        .withEndAction(() -> binding.dimOverlay
+                                .setVisibility(View.GONE)).start());
+        int[] loc = new int[2];
+        binding.cardSuManager.getLocationOnScreen(loc);
+        int x = (getResources().getDisplayMetrics().widthPixels - pw_w) / 2;
+        int y = loc[1] + binding.cardSuManager.getHeight() + (int) (4 * md);
+        binding.dimOverlay.setVisibility(View.VISIBLE);
+        binding.dimOverlay.setAlpha(0f);
+        binding.dimOverlay.animate().alpha(0.5f).setDuration(150).start();
+        pw.showAtLocation(binding.cardSuManager,
+                android.view.Gravity.TOP | android.view.Gravity.START, x, y);
     }
 
     /**
@@ -1753,6 +2023,16 @@ public class MainActivity extends Activity implements IReporter {
                 .apply();
         appendLog("autorun: crash-loop pause lifted - attempt counter reset");
         applyExpertMode();
+    }
+
+    /** Android 13+: autorun reports failures through a notification, so the
+     *  runtime permission is requested at the moment the user opts in. */
+    private void askNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) return;
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
+                REQ_POST_NOTIFICATIONS);
     }
 
     /**

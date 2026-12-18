@@ -1,5 +1,9 @@
 package df.root;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -39,9 +43,51 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
     private static final String PREF_AUTORUN_PAUSED    = "autorun_paused";
     private static final String PREF_AUTORUN_PAUSED_AT = "autorun_paused_at";
 
+    // Wait a little after BOOT_COMPLETED (which arrives once the user has unlocked the
+    // phone) so the system has settled before the exploit starts touching page cache.
+    private static final long BOOT_DELAY_MS = 10_000L;
+
+    // Failure notice: silent on success, one notification when a boot run fails.
+    private static final String NOTIFY_CHANNEL = "autorun";
+    private static final int NOTIFY_ID = 0xdf01;
+
     @Override
     public void report(String msg) {
         Log.i(TAG, msg.trim());
+    }
+
+    /**
+     * Posts the one notice autorun ever shows. Success is deliberately silent;
+     * only a failed / unfinished boot run calls this. Requires POST_NOTIFICATIONS
+     * on Android 13+ (asked for when the user flips the Autorun switch on).
+     */
+    private void notifyFailure(Context context, int titleRes, String text) {
+        try {
+            NotificationManager nm = (NotificationManager)
+                    context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            NotificationChannel ch = new NotificationChannel(NOTIFY_CHANNEL,
+                    context.getString(R.string.notify_channel_autorun),
+                    NotificationManager.IMPORTANCE_DEFAULT);
+            nm.createNotificationChannel(ch);
+
+            Intent open = new Intent(context, MainActivity.class);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pi = PendingIntent.getActivity(context, 0, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+            Notification n = new Notification.Builder(context, NOTIFY_CHANNEL)
+                    .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                    .setContentTitle(context.getString(titleRes))
+                    .setContentText(text)
+                    .setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(pi)
+                    .setAutoCancel(true)
+                    .build();
+            nm.notify(NOTIFY_ID, n);
+        } catch (Exception e) {
+            Log.e(TAG, "boot: notify failed", e);
+        }
     }
 
     @Override
@@ -54,10 +100,15 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
         // "already hooked, skipping" hides the one case a user needs in logcat: a boot that was
         // hooked and never got a root.
         if (RootState.hooked()) {
+            boolean hasSu = D2Writer.suPresent();
             Log.i(TAG, "boot: /dev/df present, "
-                    + (D2Writer.suPresent() ? "su present - already rooted this boot"
-                                           : "no su appeared - hooked this boot without root")
+                    + (hasSu ? "su present - already rooted this boot"
+                             : "no su appeared - hooked this boot without root")
                     + "; skipping, the hook cannot run twice in one boot");
+            if (!hasSu) {
+                notifyFailure(context, R.string.notify_autorun_hooked_title,
+                        context.getString(R.string.notify_autorun_hooked_text));
+            }
             return;
         }
         Log.i(TAG, "boot: " + intent.getAction());
@@ -100,8 +151,14 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
         wl.acquire();
         new Thread(() -> {
             boolean ok = false;
+            int rc = -1;
             try {
-                int rc = ExploitRunner.run(deCtx, this);
+                // Settle delay: BOOT_COMPLETED already means the phone is unlocked;
+                // wait a bit so the system finishes starting up first.
+                try { Thread.sleep(BOOT_DELAY_MS); } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                }
+                rc = ExploitRunner.run(deCtx, this);
                 Log.i(TAG, "boot: exploit rc=" + rc);
                 ok = rc == 0;
             } catch (Exception e) {
@@ -112,12 +169,22 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
             // The download-mode byte is per boot, and the only thing that can write it is the su
             // this run just put back, so re-arming belongs here and nowhere earlier.
             if (ok) armD2Vault(deCtx);
-            if (ok && resolved()) {
+            boolean suUp = ok && resolved();
+            if (suUp) {
                 // Resolved: su confirmed after a rc==0 run, so this attempt stops counting. A
                 // boot that dies before this point leaves the marker behind on purpose - that
                 // is the attempt the pause exists for.
                 clearAttempts(bootSp);
                 Log.i(TAG, "boot: attempt resolved - su present, crash counter cleared");
+            } else {
+                // Failure notice: success stays silent, a failed run tells the user once.
+                if (!ok) {
+                    notifyFailure(context, R.string.notify_autorun_failed_title,
+                            context.getString(R.string.notify_autorun_failed_text, rc));
+                } else {
+                    notifyFailure(context, R.string.notify_autorun_incomplete_title,
+                            context.getString(R.string.notify_autorun_incomplete_text));
+                }
             }
             if (!ok) {
                 // The interlock disables the receiver anyway; the counter is cleared with it

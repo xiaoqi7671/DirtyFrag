@@ -14,6 +14,21 @@
     <string name="su_manager_required">Chưa chọn - bắt buộc</string>
     <string name="su_manager_selected">"%1$s  (%2$s)"</string>
     <string name="su_manager_not_found">Không tìm thấy ứng dụng có libksud.so</string>
+    <string name="su_manager_manual_import">Nhập tệp .so…</string>
+    <string name="su_manager_manual_hint">Tự chọn một tệp .so làm payload</string>
+    <string name="su_manager_manual_selected">Đã nhập: %1$s (%2$s)</string>
+    <string name="su_manager_manual_bad_file">Không phải tệp ELF ARM64</string>
+    <string name="su_manager_manual_import_ok">Đã nhập payload</string>
+    <string name="su_manager_manual_import_failed">Nhập thất bại</string>
+    <string name="su_manager_manual_pick_app">Chọn ứng dụng quản lý mà .so này thuộc về</string>
+    <string name="su_manager_manual_no_picker">Không có trình chọn tệp</string>
+    <string name="notify_channel_autorun">Tự động chạy</string>
+    <string name="notify_autorun_failed_title">Tự động chạy khi khởi động thất bại</string>
+    <string name="notify_autorun_failed_text">Lần khởi động này chưa lấy được Root (rc=%1$d). Tự động chạy đã tạm dừng, hãy bật lại trong ứng dụng.</string>
+    <string name="notify_autorun_incomplete_title">Tự động chạy chưa hoàn tất</string>
+    <string name="notify_autorun_incomplete_text">Quá trình chạy xong nhưng không thấy su. Hãy khởi động lại và thử lại, hoặc xem nhật ký trong ứng dụng.</string>
+    <string name="notify_autorun_hooked_title">Đã thử trong lần khởi động này</string>
+    <string name="notify_autorun_hooked_text">Lần khởi động này đã được hook nhưng không có su. Hãy khởi động lại trước khi thử lại.</string>
     <string name="select">Chọn</string>
     <string name="autorun">Tự động chạy</string>
     <string name="autorun_expert">Tự động chạy (Chuyên gia)</string>

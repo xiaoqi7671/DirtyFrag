@@ -16,6 +16,21 @@
     <string name="su_manager_required">Not selected - required</string>
     <string name="su_manager_selected">"%1$s  (%2$s)"</string>
     <string name="su_manager_not_found">No app with libksud.so found</string>
+    <string name="su_manager_manual_import">Import .so file…</string>
+    <string name="su_manager_manual_hint">Pick a .so yourself as the payload</string>
+    <string name="su_manager_manual_selected">Imported: %1$s (%2$s)</string>
+    <string name="su_manager_manual_bad_file">Not a 64-bit ARM ELF file</string>
+    <string name="su_manager_manual_import_ok">Payload imported</string>
+    <string name="su_manager_manual_import_failed">Import failed</string>
+    <string name="su_manager_manual_pick_app">Pick the manager app this .so belongs to</string>
+    <string name="su_manager_manual_no_picker">No file picker available</string>
+    <string name="notify_channel_autorun">Autorun</string>
+    <string name="notify_autorun_failed_title">Boot autorun failed</string>
+    <string name="notify_autorun_failed_text">Root was not obtained this boot (rc=%1$d). Autorun is paused until you switch it on again in the app.</string>
+    <string name="notify_autorun_incomplete_title">Boot autorun incomplete</string>
+    <string name="notify_autorun_incomplete_text">The exploit finished but su did not appear. Reboot and try again, or check the log in the app.</string>
+    <string name="notify_autorun_hooked_title">Already tried this boot</string>
+    <string name="notify_autorun_hooked_text">This boot was already hooked but no su appeared. Reboot before trying again.</string>
     <string name="select">Select</string>
     <string name="autorun">Autorun</string>
     <string name="autorun_expert">Autorun (Expert)</string>

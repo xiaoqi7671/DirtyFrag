@@ -14,6 +14,21 @@
     <string name="su_manager_required">请选择管理器</string>
     <string name="su_manager_selected">%1$s（%2$s）</string>
     <string name="su_manager_not_found">未找到包含 libksud.so 的应用</string>
+    <string name="su_manager_manual_import">手动导入 .so 文件…</string>
+    <string name="su_manager_manual_hint">自己选一个 .so 作为载荷</string>
+    <string name="su_manager_manual_selected">手动导入：%1$s（%2$s）</string>
+    <string name="su_manager_manual_bad_file">不是 64 位 ARM 的 ELF 文件</string>
+    <string name="su_manager_manual_import_ok">载荷已导入</string>
+    <string name="su_manager_manual_import_failed">导入失败</string>
+    <string name="su_manager_manual_pick_app">选择这个 .so 对应的管理器应用</string>
+    <string name="su_manager_manual_no_picker">没有可用的文件选择器</string>
+    <string name="notify_channel_autorun">开机自动提权</string>
+    <string name="notify_autorun_failed_title">开机自动提权失败</string>
+    <string name="notify_autorun_failed_text">本次开机没能获取 Root（rc=%1$d），自动提权已暂停，需要你在应用里重新打开。</string>
+    <string name="notify_autorun_incomplete_title">开机自动提权未完成</string>
+    <string name="notify_autorun_incomplete_text">提权流程跑完了但没检测到 su，重启后再试，或在应用里查看日志。</string>
+    <string name="notify_autorun_hooked_title">本次开机已经尝试过</string>
+    <string name="notify_autorun_hooked_text">这次开机已经执行过提权但没有出现 su，请重启后再试。</string>
     <string name="select">选择</string>
     <string name="autorun">开机自动提权</string>
     <string name="autorun_expert">开机自动提权（需专家模式）</string>

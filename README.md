@@ -7,6 +7,8 @@
   <img src="https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white" alt="Android 12+">
 <img src="https://img.shields.io/badge/%F0%9F%94%B5-One%20UI%209-555" alt="One UI 9">
   <img src="https://img.shields.io/badge/SU-KernelSU-555" alt="KernelSU">
+  <img src="https://img.shields.io/badge/AI--assisted-Doubao%20Work-6B5CE7" alt="AI-assisted">
+  <img src="https://img.shields.io/badge/Model-DeepSeek%204.1%201214-4D6BFE" alt="DeepSeek 4.1 1214">
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-GPL--2.0--only-555" alt="GPL-2.0-only">
   </a>
@@ -15,6 +17,9 @@
   &nbsp;·&nbsp; <a href="https://github.com/mitschud/DirtyFrag/issues">Report an issue</a>
   &nbsp;·&nbsp; <a href="https://github.com/diabl0w/DFRoot">Upstream DFRoot</a>
 </p></div>
+
+> [!NOTE]
+> **AI 声明 / AI assistance notice:** 本仓库的部分改动由豆包工作（Doubao Work）中的 **DeepSeek 4.1 1214** 模型辅助完成；所有改动均经维护者审核后提交。
 
 > [!IMPORTANT]
 Compatibility depends on the device's kernel and security patches. Root is **ephemeral**. The kernel module, `su` and any loaded modules are gone the moment the

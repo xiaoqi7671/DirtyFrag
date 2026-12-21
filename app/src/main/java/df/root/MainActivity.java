@@ -1408,11 +1408,15 @@ public class MainActivity extends Activity implements IReporter {
         List<SuManagerEntry> apps = scanSuManagers();
         final android.widget.PopupWindow[] pwRef = {null};
 
+        int cardW = binding.cardSuManager.getWidth();
+        int pw_w = cardW > 0 ? cardW : (int) (240 * md);
         android.widget.LinearLayout box = new android.widget.LinearLayout(this);
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
         box.setBackgroundResource(R.drawable.popup_bg);
         box.setPadding(0, (int) (6 * md), 0, (int) (6 * md));
 
+        android.widget.LinearLayout rows = new android.widget.LinearLayout(this);
+        rows.setOrientation(android.widget.LinearLayout.VERTICAL);
         if (apps.isEmpty()) {
             TextView none = new TextView(this);
             none.setText(R.string.su_manager_not_found);
@@ -1420,7 +1424,7 @@ public class MainActivity extends Activity implements IReporter {
             none.setPadding((int) (20 * md), (int) (12 * md), (int) (20 * md), (int) (12 * md));
             none.setTextColor(0xFF6E6E6E);
             none.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
-            box.addView(none);
+            rows.addView(none);
         }
 
         for (SuManagerEntry e : apps) {
@@ -1462,9 +1466,33 @@ public class MainActivity extends Activity implements IReporter {
                 selectSuManager(e);
                 if (pwRef[0] != null) pwRef[0].dismiss();
             });
-            box.addView(col, new android.widget.LinearLayout.LayoutParams(
+            rows.addView(col, new android.widget.LinearLayout.LayoutParams(
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * md)));
         }
+
+        int[] loc = new int[2];
+        binding.cardSuManager.getLocationOnScreen(loc);
+        android.graphics.Rect vis = new android.graphics.Rect();
+        getWindow().getDecorView().getWindowVisibleDisplayFrame(vis);
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int y = loc[1] + binding.cardSuManager.getHeight() + (int) (4 * md);
+        int footerH = (int) (58 * md);
+        int available = vis.bottom - y - footerH - (int) (12 * md);
+        int maxListH = Math.min((int) (screenH * 0.64f),
+                Math.max((int) (160 * md), available));
+
+        rows.measure(View.MeasureSpec.makeMeasureSpec(pw_w, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int listH = Math.min(rows.getMeasuredHeight(), maxListH);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scroll.addView(rows, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(scroll, new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, listH));
 
         // Manual import row: always offered, even when no app ships libksud.so.
         // Lets the user pick any .so (e.g. a manager that names its payload
@@ -1500,10 +1528,13 @@ public class MainActivity extends Activity implements IReporter {
         box.addView(mrow, new android.widget.LinearLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * md)));
 
-        box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        int cardW = binding.cardSuManager.getWidth();
-        int pw_w = cardW > 0 ? cardW : Math.max(box.getMeasuredWidth(), (int) (240 * md));
-
+        box.measure(View.MeasureSpec.makeMeasureSpec(pw_w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int popupH = box.getMeasuredHeight();
+        if (y + popupH > vis.bottom - (int) (12 * md)) {
+            y = Math.max(vis.top + (int) (12 * md),
+                    vis.bottom - popupH - (int) (12 * md));
+        }
         final android.widget.PopupWindow pw = new android.widget.PopupWindow(box,
                 pw_w, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true);
         pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
@@ -1524,14 +1555,11 @@ public class MainActivity extends Activity implements IReporter {
         box.setClipToOutline(true);
         box.setElevation(48 * md);
 
-        int[] loc = new int[2];
-        binding.cardSuManager.getLocationOnScreen(loc);
         // Centered, NOT card-anchored: the popup is exactly card-wide and the
         // card sits 16dp from each edge, so half the leftover IS the card's own
         // margin. Anchoring to the card's left + 16dp pushed the popup 16dp
         // right, which read as off-centre and clipped its right edge.
         int x = (getResources().getDisplayMetrics().widthPixels - pw_w) / 2;
-        int y = loc[1] + binding.cardSuManager.getHeight() + (int) (4 * md);
         binding.dimOverlay.setVisibility(View.VISIBLE);
         binding.dimOverlay.setAlpha(0f);
         binding.dimOverlay.animate().alpha(0.5f).setDuration(150).start();
@@ -1688,6 +1716,8 @@ public class MainActivity extends Activity implements IReporter {
 
         float md = getResources().getDisplayMetrics().density;
         final android.widget.PopupWindow[] pwRef = {null};
+        int cardW = binding.cardSuManager.getWidth();
+        int pw_w = cardW > 0 ? cardW : (int) (240 * md);
         android.widget.LinearLayout box = new android.widget.LinearLayout(this);
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
         box.setBackgroundResource(R.drawable.popup_bg);
@@ -1700,6 +1730,11 @@ public class MainActivity extends Activity implements IReporter {
         title.setPadding((int) (20 * md), (int) (8 * md), (int) (20 * md), (int) (6 * md));
         box.addView(title);
 
+        // The device can have hundreds of apps. Keep the list in a ScrollView
+        // capped to the space between the card and the bottom of the screen so
+        // every app stays reachable instead of the popup running off-screen.
+        android.widget.LinearLayout rows = new android.widget.LinearLayout(this);
+        rows.setOrientation(android.widget.LinearLayout.VERTICAL);
         for (SuManagerEntry e : apps) {
             android.widget.LinearLayout col = new android.widget.LinearLayout(this);
             col.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -1729,13 +1764,40 @@ public class MainActivity extends Activity implements IReporter {
                 updateRunButton();
                 if (pwRef[0] != null) pwRef[0].dismiss();
             });
-            box.addView(col, new android.widget.LinearLayout.LayoutParams(
+            rows.addView(col, new android.widget.LinearLayout.LayoutParams(
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * md)));
         }
 
-        box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        int cardW = binding.cardSuManager.getWidth();
-        int pw_w = cardW > 0 ? cardW : Math.max(box.getMeasuredWidth(), (int) (240 * md));
+        int[] loc = new int[2];
+        binding.cardSuManager.getLocationOnScreen(loc);
+        android.graphics.Rect vis = new android.graphics.Rect();
+        getWindow().getDecorView().getWindowVisibleDisplayFrame(vis);
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int y = loc[1] + binding.cardSuManager.getHeight() + (int) (4 * md);
+        int available = vis.bottom - y - (int) (12 * md);
+        int maxListH = Math.min((int) (screenH * 0.64f),
+                Math.max((int) (160 * md), available));
+
+        rows.measure(View.MeasureSpec.makeMeasureSpec(pw_w, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int listH = Math.min(rows.getMeasuredHeight(), maxListH);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scroll.addView(rows, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(scroll, new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, listH));
+
+        box.measure(View.MeasureSpec.makeMeasureSpec(pw_w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int popupH = box.getMeasuredHeight();
+        if (y + popupH > vis.bottom - (int) (12 * md)) {
+            y = Math.max(vis.top + (int) (12 * md),
+                    vis.bottom - popupH - (int) (12 * md));
+        }
         final android.widget.PopupWindow pw = new android.widget.PopupWindow(box,
                 pw_w, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true);
         pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
@@ -1746,10 +1808,15 @@ public class MainActivity extends Activity implements IReporter {
                 binding.dimOverlay.animate().alpha(0f).setDuration(150)
                         .withEndAction(() -> binding.dimOverlay
                                 .setVisibility(View.GONE)).start());
-        int[] loc = new int[2];
-        binding.cardSuManager.getLocationOnScreen(loc);
+        box.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), 26 * md);
+            }
+        });
+        box.setClipToOutline(true);
+        box.setElevation(48 * md);
         int x = (getResources().getDisplayMetrics().widthPixels - pw_w) / 2;
-        int y = loc[1] + binding.cardSuManager.getHeight() + (int) (4 * md);
         binding.dimOverlay.setVisibility(View.VISIBLE);
         binding.dimOverlay.setAlpha(0f);
         binding.dimOverlay.animate().alpha(0.5f).setDuration(150).start();

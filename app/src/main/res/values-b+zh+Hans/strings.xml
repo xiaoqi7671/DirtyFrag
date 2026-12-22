@@ -22,6 +22,9 @@
     <string name="su_manager_manual_import_failed">导入失败</string>
     <string name="su_manager_manual_pick_app">选择这个 .so 对应的管理器应用</string>
     <string name="su_manager_manual_no_picker">没有可用的文件选择器</string>
+    <string name="notify_channel_autorun_run">开机自动提权</string>
+    <string name="notify_autorun_running_title">开机自动提权</string>
+    <string name="notify_autorun_running_text">正在执行开机提权…</string>
     <string name="notify_channel_autorun">开机自动提权</string>
     <string name="notify_autorun_failed_title">开机自动提权失败</string>
     <string name="notify_autorun_failed_text">本次开机没能获取 Root（rc=%1$d），自动提权已暂停，需要你在应用里重新打开。</string>

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.19.1
+
+### Boot autorun survives HyperOS process trimming
+The boot receiver used to spawn a plain background thread and return immediately. After
+`onReceive()` returned the process was cached (adj 905) and HyperOS killed it while the 10-second
+settle delay or the exploit was still running, leaving only a `killinfo` event for `df.root` and
+no hook. Autorun now runs inside a `specialUse` foreground service (`BootService`) with an ongoing
+notification, so the process stays alive through the delay, the exploit and the su wait. The boot
+run also writes its log to `last_run.log`, so opening the app after a failed boot shows the log
+instead of an empty screen. `versionCode` 37, `versionName` 1.19.1.
+
 ## 1.19
 
 Everything below landed on `master` since `v1.18` (`3bad3cd`): merged PRs #190, #215 and #274, plus

@@ -1,16 +1,11 @@
 package df.root;
 
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.os.PowerManager;
 import android.util.Log;
 
 /**
@@ -23,72 +18,29 @@ import android.util.Log;
  *  - Soft reboot at boot only ever happens when the user explicitly opted in
  *    on the Autorun card (same as pre-3.2 behaviour).
  *
- * Since upstream 3.2 the exploit binary no longer takes a soft-reboot flag:
- * the LKM execs "bootstrap", which reads soft_reboot / su_manager /
- * disable_modules directly out of the device-encrypted prefs at
- * /data/user_de/0/df.root/shared_prefs/dfroot.xml. BootReceiver therefore
- * mirrors the user's choice into that key before starting the run.
+ * The actual run lives in BootService, a foreground service. Previously the
+ * receiver spawned a bare background thread and returned; MIUI/HyperOS caches
+ * (and can kill) the process right after onReceive returns, often before the
+ * exploit even starts. The foreground service keeps the process alive through
+ * the settle delay and the su wait.
  */
-public class BootReceiver extends BroadcastReceiver implements IReporter {
+public class BootReceiver extends BroadcastReceiver {
     private static final String TAG = "dfroot";
 
     // Crash-loop pause (#235): PAUSE_AFTER unresolved attempts inside PAUSE_WINDOW_MS stop
     // autorun until the user resumes it from the Autorun card. A boot whose run ends with su
     // confirmed clears the counter, so only boots where the run died - or the device rebooted
     // out from under it - count.
-    private static final int PAUSE_AFTER = 3;
+    static final int PAUSE_AFTER = 3;
     private static final long PAUSE_WINDOW_MS = 5 * 60 * 1000L;
     private static final String PREF_AUTORUN_ATTEMPTS  = "autorun_attempts";
     private static final String PREF_AUTORUN_WINDOW    = "autorun_window_start";
     private static final String PREF_AUTORUN_PAUSED    = "autorun_paused";
     private static final String PREF_AUTORUN_PAUSED_AT = "autorun_paused_at";
 
-    // Wait a little after BOOT_COMPLETED (which arrives once the user has unlocked the
-    // phone) so the system has settled before the exploit starts touching page cache.
-    private static final long BOOT_DELAY_MS = 10_000L;
-
     // Failure notice: silent on success, one notification when a boot run fails.
-    private static final String NOTIFY_CHANNEL = "autorun";
-    private static final int NOTIFY_ID = 0xdf01;
-
-    @Override
-    public void report(String msg) {
-        Log.i(TAG, msg.trim());
-    }
-
-    /**
-     * Posts the one notice autorun ever shows. Success is deliberately silent;
-     * only a failed / unfinished boot run calls this. Requires POST_NOTIFICATIONS
-     * on Android 13+ (asked for when the user flips the Autorun switch on).
-     */
-    private void notifyFailure(Context context, int titleRes, String text) {
-        try {
-            NotificationManager nm = (NotificationManager)
-                    context.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm == null) return;
-            NotificationChannel ch = new NotificationChannel(NOTIFY_CHANNEL,
-                    context.getString(R.string.notify_channel_autorun),
-                    NotificationManager.IMPORTANCE_DEFAULT);
-            nm.createNotificationChannel(ch);
-
-            Intent open = new Intent(context, MainActivity.class);
-            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            PendingIntent pi = PendingIntent.getActivity(context, 0, open,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
-            Notification n = new Notification.Builder(context, NOTIFY_CHANNEL)
-                    .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                    .setContentTitle(context.getString(titleRes))
-                    .setContentText(text)
-                    .setStyle(new Notification.BigTextStyle().bigText(text))
-                    .setContentIntent(pi)
-                    .setAutoCancel(true)
-                    .build();
-            nm.notify(NOTIFY_ID, n);
-        } catch (Exception e) {
-            Log.e(TAG, "boot: notify failed", e);
-        }
-    }
+    static final String NOTIFY_CHANNEL = "autorun";
+    static final int NOTIFY_ID = 0xdf01;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -106,7 +58,7 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
                              : "no su appeared - hooked this boot without root")
                     + "; skipping, the hook cannot run twice in one boot");
             if (!hasSu) {
-                notifyFailure(context, R.string.notify_autorun_hooked_title,
+                BootService.notifyFailure(context, R.string.notify_autorun_hooked_title,
                         context.getString(R.string.notify_autorun_hooked_text));
             }
             return;
@@ -145,66 +97,15 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
         // reboots. bootstrap reads this from the pref, not from argv.
         deCtx.getSharedPreferences("dfroot", Context.MODE_PRIVATE)
                 .edit().putBoolean("soft_reboot", autoSoftReboot).apply();
-
-        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-        PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dfroot:boot");
-        wl.acquire();
-        new Thread(() -> {
-            boolean ok = false;
-            int rc = -1;
-            try {
-                // Settle delay: BOOT_COMPLETED already means the phone is unlocked;
-                // wait a bit so the system finishes starting up first.
-                try { Thread.sleep(BOOT_DELAY_MS); } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                }
-                rc = ExploitRunner.run(deCtx, this);
-                Log.i(TAG, "boot: exploit rc=" + rc);
-                ok = rc == 0;
-            } catch (Exception e) {
-                Log.e(TAG, "boot: exploit exception", e);
-            } finally {
-                wl.release();
-            }
-            // The download-mode byte is per boot, and the only thing that can write it is the su
-            // this run just put back, so re-arming belongs here and nowhere earlier.
-            if (ok) armD2Vault(deCtx);
-            boolean suUp = ok && resolved();
-            if (suUp) {
-                // Resolved: su confirmed after a rc==0 run, so this attempt stops counting. A
-                // boot that dies before this point leaves the marker behind on purpose - that
-                // is the attempt the pause exists for.
-                clearAttempts(bootSp);
-                Log.i(TAG, "boot: attempt resolved - su present, crash counter cleared");
-            } else {
-                // Failure notice: success stays silent, a failed run tells the user once.
-                if (!ok) {
-                    notifyFailure(context, R.string.notify_autorun_failed_title,
-                            context.getString(R.string.notify_autorun_failed_text, rc));
-                } else {
-                    notifyFailure(context, R.string.notify_autorun_incomplete_title,
-                            context.getString(R.string.notify_autorun_incomplete_text));
-                }
-            }
-            if (!ok) {
-                // The interlock disables the receiver anyway; the counter is cleared with it
-                // so a later re-enable starts from a clean slate instead of inheriting stale
-                // attempts. A rc==0 run with no su stays counted - that boot is unresolved.
-                Log.i(TAG, "boot: failed - disabling autorun interlock");
-                clearAttempts(bootSp);
-                context.getPackageManager().setComponentEnabledSetting(
-                        new ComponentName(context, BootReceiver.class),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP);
-            }
-        }, "dfroot-boot").start();
+        Log.i(TAG, "boot: starting autorun foreground service");
+        BootService.start(context);
     }
 
     /**
      * Records one autorun attempt before the run starts and arms the pause once the counter
-     * reaches {@link #PAUSE_AFTER} unresolved attempts inside {@link #PAUSE_WINDOW_MS}. The
+     * reaches {@link #PAUSE_AFTER} unresolved attempts inside PAUSE_WINDOW_MS. The
      * marker is written before ExploitRunner.run so a boot that dies mid-run is counted; the
-     * run thread clears it again once su is confirmed (see {@link #resolved()}). Returns the
+     * run thread clears it again once su is confirmed (see BootService.resolved()). Returns the
      * attempt count after recording.
      */
     private int recordAttempt(SharedPreferences sp) {
@@ -235,76 +136,10 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
 
     /** Drops the attempt counter without touching the pause flag: lifting the pause is the
      *  user's gesture from the Autorun card, not something the boot path does on its own. */
-    private void clearAttempts(SharedPreferences sp) {
+    static void clearAttempts(SharedPreferences sp) {
         sp.edit()
                 .putInt(PREF_AUTORUN_ATTEMPTS, 0)
                 .putLong(PREF_AUTORUN_WINDOW, 0)
                 .apply();
-    }
-
-    /**
-     * The reading that tells a resolved attempt from one that returned 0 and then died with
-     * the device: su has to be present where KernelSU binds it, within a short grace window
-     * after the run. Presence is not permission (see {@link RootState#state()}), but it is
-     * the only reading available here and the one the rest of the boot path acts on.
-     */
-    private boolean resolved() {
-        for (int i = 0; i < 10 && !D2Writer.suPresent(); i++) {
-            try {
-                Thread.sleep(1000L);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-        }
-        return D2Writer.suPresent();
-    }
-
-    /**
-     * Re-arm the vault's download-mode byte, for owners who opted in with the "Autorun Writer"
-     * row of the recovery card (d2_auto in this same device-protected prefs file, written by
-     * MainActivity.PREF_D2_AUTO).
-     *
-     * <p>Both halves of this are per boot, which is why the automation exists. The vendor clears
-     * the byte at the end of every boot, and DirtyFrag's root is a page-cache patch that a reboot
-     * erases - four minutes into a rebooted S25 there is no su anywhere on the path at all, so a
-     * boot-time writer that ran before ExploitRunner would simply have nothing to write with.
-     *
-     * <p>The vault is read before it is written: on a device where the byte is already what the
-     * owner wants this costs one round trip, and a boot that cannot reach the vault (no su, the
-     * service refused) is logged and left alone rather than hammered - a TEE does not become
-     * cooperative by asking it twice in a row, and this runs unattended.
-     */
-    private void armD2Vault(Context ctx) {
-        SharedPreferences sp = ctx.getSharedPreferences("dfroot", Context.MODE_PRIVATE);
-        if (!sp.getBoolean("d2_auto", false)) return;
-        // The switch that sets this flag is inert on firmware that never gates download mode, but
-        // the flag outlives that reading: it is the one setting in this prefs file meant to survive
-        // a reboot, and the security patch that decides support is only a proxy for the firmware
-        // generation. So the gate is checked here as well, not trusted from the UI - this runs
-        // unattended, and the alternative is an su prompt nobody is awake to answer on a device
-        // that has no vaultkeeper service to answer it to.
-        if (!D2Status.read(ctx).supported) {
-            Log.i(TAG, "boot: d2 re-arm skipped - this firmware does not gate download mode");
-            return;
-        }
-        try {
-            // This run started ksud; give it a moment to bind su into the path before asking.
-            for (int i = 0; i < 10 && !D2Writer.suPresent(); i++) Thread.sleep(3000L);
-            D2Writer.Vault v = D2Writer.status(ctx);
-            if (!v.ok) {
-                Log.i(TAG, "boot: d2 re-arm skipped, vault unreadable: " + v.state);
-                return;
-            }
-            if (v.atCommand == 1) {
-                Log.i(TAG, "boot: d2 already authorised, nothing to write");
-                return;
-            }
-            v = D2Writer.authorize(ctx);
-            Log.i(TAG, "boot: d2 re-arm " + v.state
-                    + (v.ok ? " at_command=" + v.atCommand : " - " + v.detail));
-        } catch (Exception e) {
-            Log.e(TAG, "boot: d2 re-arm threw", e);
-        }
     }
 }

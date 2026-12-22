@@ -24,6 +24,9 @@
     <string name="su_manager_manual_import_failed">Import failed</string>
     <string name="su_manager_manual_pick_app">Pick the manager app this .so belongs to</string>
     <string name="su_manager_manual_no_picker">No file picker available</string>
+    <string name="notify_channel_autorun_run">Autorun</string>
+    <string name="notify_autorun_running_title">Boot autorun</string>
+    <string name="notify_autorun_running_text">Running the exploit after boot…</string>
     <string name="notify_channel_autorun">Autorun</string>
     <string name="notify_autorun_failed_title">Boot autorun failed</string>
     <string name="notify_autorun_failed_text">Root was not obtained this boot (rc=%1$d). Autorun is paused until you switch it on again in the app.</string>

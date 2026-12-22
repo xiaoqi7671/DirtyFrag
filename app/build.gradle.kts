@@ -22,8 +22,8 @@ android {
         // notes by matching the tag against the CHANGELOG heading, so this version and `## 1.19` have
         // to agree. The version pill, the log header ExploitRunner writes and everything else read
         // these two lines through BuildConfig, so this is the only place the identity lives.
-        versionCode = 36
-        versionName = "1.19"
+        versionCode = 37
+        versionName = "1.19.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

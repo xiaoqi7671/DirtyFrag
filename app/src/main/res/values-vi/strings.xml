@@ -22,6 +22,9 @@
     <string name="su_manager_manual_import_failed">Nhập thất bại</string>
     <string name="su_manager_manual_pick_app">Chọn ứng dụng quản lý mà .so này thuộc về</string>
     <string name="su_manager_manual_no_picker">Không có trình chọn tệp</string>
+    <string name="notify_channel_autorun_run">Tự động chạy khi khởi động</string>
+    <string name="notify_autorun_running_title">Tự động chạy khi khởi động</string>
+    <string name="notify_autorun_running_text">Đang chạy khai thác sau khi khởi động…</string>
     <string name="notify_channel_autorun">Tự động chạy</string>
     <string name="notify_autorun_failed_title">Tự động chạy khi khởi động thất bại</string>
     <string name="notify_autorun_failed_text">Lần khởi động này chưa lấy được Root (rc=%1$d). Tự động chạy đã tạm dừng, hãy bật lại trong ứng dụng.</string>

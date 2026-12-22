@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.2
+
+### Fork update check and download links
+The in-app update check now queries `xiaoqi7671/DirtyFrag` releases instead of the upstream
+repository, and the update pill, GitHub menu row and README download links point to this fork.
+Fork release tags carrying the `-mod` suffix are normalised before comparison with the installed
+`versionName`. `versionCode` 38, `versionName` 1.19.2.
+
 ## 1.19.1
 
 ### Boot autorun survives HyperOS process trimming

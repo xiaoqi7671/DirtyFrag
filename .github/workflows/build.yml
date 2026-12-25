@@ -32,6 +32,7 @@ jobs:
   build-lkms:
     name: LKMs / ${{ matrix.kmi }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       matrix:
         kmi:
@@ -68,6 +69,7 @@ jobs:
         with:
           name: df-lkm-${{ matrix.kmi }}
           path: out/dfroot-${{ matrix.kmi }}.ko
+          if-no-files-found: error
 
   build-dfroot:
     needs: build-lkms
@@ -97,7 +99,20 @@ jobs:
         with:
           pattern: df-lkm-*
           merge-multiple: true
-          path: app/src/main/jni/ko/
+          path: lkms-download
+
+      - name: Verify and install DF LKMs
+        run: |
+          set -eu
+          test "$(find lkms-download -maxdepth 1 -name 'dfroot-*.ko' | wc -l)" -eq 8
+          for kmi in android12-5.10 android13-5.10 android13-5.15 android14-5.15 \
+                     android14-6.1 android15-6.6 android16-6.12 android17-6.18; do
+            ko="lkms-download/dfroot-${kmi}.ko"
+            test -s "$ko"
+            file "$ko" | grep -Fq ELF
+            cp "$ko" "app/src/main/jni/ko/dfroot-${kmi}.ko"
+          done
+          ls -lh app/src/main/jni/ko/dfroot-*.ko
 
       - uses: actions/setup-java@v6
         with:
@@ -122,6 +137,17 @@ jobs:
           cp app/build/outputs/apk/release/dirtyfrag.apk "DirtyFrag-${GITHUB_REF_NAME}.apk"
           ls -l DirtyFrag-*.apk
 
+      - name: Verify release APK version matches tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -eu
+          apk="DirtyFrag-${GITHUB_REF_NAME}.apk"
+          bt="$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)"
+          badging="$("$bt/aapt2" dump badging "$apk")"
+          echo "$badging" | head -n 1
+          echo "$badging" | grep -Fq "versionName='${GITHUB_REF_NAME#v}'"
+          "$bt/apksigner" verify "$apk"
+
       - name: Upload DFRoot APK
         uses: actions/upload-artifact@v7
         with:
@@ -129,6 +155,7 @@ jobs:
           path: |
             app/build/outputs/apk/release/dirtyfrag.apk
             app/build/outputs/apk/debug/dirtyfrag.apk
+          if-no-files-found: error
 
       - name: Build release notes from CHANGELOG
         if: startsWith(github.ref, 'refs/tags/')
@@ -136,11 +163,14 @@ jobs:
           # Take just the section for this tag: v1.11 -> the "## 1.11" block.
           VER="${GITHUB_REF_NAME#v}"
           awk -v ver="$VER" '/^## /{p = ($0 == "## " ver); next} p' CHANGELOG.md > RELEASE_NOTES.md
+          test -s RELEASE_NOTES.md
           wc -l RELEASE_NOTES.md
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v1
         with:
+          name: ${{ github.ref_name }}
           files: DirtyFrag-*.apk
           body_path: RELEASE_NOTES.md
+          fail_on_unmatched_files: true

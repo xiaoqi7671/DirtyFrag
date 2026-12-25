@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [master, main]
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: 'Tag, branch or commit to build (empty = current ref)'
+        required: false
+        default: ''
 
 # The tag push creates the GitHub Release, which needs contents: write. Without this the
 # default token is read-only and softprops/action-gh-release fails with HTTP 403.
@@ -22,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
 
       - name: Build and run tests/ko_select_test.c
         run: |
@@ -49,6 +56,8 @@ jobs:
       options: --privileged
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
 
       - name: Build dfroot.ko
         run: |
@@ -76,6 +85,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
 
       - name: Validate signing config
         if: github.event_name != 'pull_request'
